@@ -95,6 +95,8 @@
   .chip{border:1px solid #cfd6de;background:#fff;border-radius:20px;padding:10px 14px}
   .chip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
   .note{font-size:13px;color:var(--muted);margin-top:6px}
+  .warn{background:#fdecea;border:2px solid #c0392b;color:#8e1b10;border-radius:12px;padding:10px 12px;font-weight:700;margin:12px 0 0}
+  .warnmark{color:#c0392b}
 </style>
 </head>
 <body>
@@ -259,7 +261,7 @@ function renderList(items, title, withBack, emptyMsg){
   if(!items.length) return h+'<div class="empty">'+(emptyMsg||'No matching items.')+'</div>';
   return h+'<div class="list">'+items.map(function(it){
     return '<button class="row" onclick="openItem(\''+esc(it.id)+'\')">'+thumbHtml(it)+
-      '<div class="meta"><div class="nm">'+esc(it.name)+'</div><div class="sub">'+esc(it.id)+(it.type?' · '+esc(it.type):'')+'</div>'+
+      '<div class="meta"><div class="nm">'+(it.warning?'<span class="warnmark">&#9888;</span> ':'')+esc(it.name)+'</div><div class="sub">'+esc(it.id)+(it.type?' · '+esc(it.type):'')+'</div>'+
       '<div class="sub">'+esc(where(it)||'No location')+'</div></div>'+
       '<div class="q"><b>'+qtyText(it)+'</b>'+badge(it)+'</div></button>';
   }).join('')+'</div>';
@@ -271,6 +273,7 @@ function renderItem(it){
     ? '<div class="hero" data-photo="'+esc(it.photo)+'" style="background-image:url(\''+(photoCache[it.photo]||thumbUrl(it,1000))+'\')">'
     : '<div class="hero">No photo yet';
   hero += '<button class="photobtn" onclick="takePhoto()">&#128247; '+(it.photo?'Change photo':'Add photo')+'</button></div>';
+  if(it.warning) hero += '<div class="warn">&#9888; '+esc(it.warning)+'</div>';
   var rows = [['Item type',it.type],[roomsOf(it).length>1?'Rooms':'Room',roomsOf(it).join(', ')],['Location',it.loc],['Description',it.desc],['Size / unit',it.unit],
     ['Reorder point',it.rp],['Reorder qty',it.rq],['Supplier',it.vendor],['SKU',it.sku],['Unit cost',it.cost===''?'':'$'+it.cost],
     ['Brand',it.brand],['Last updated',it.updated+(it.by?' by '+it.by:'')],['Notes',it.notes]]
@@ -322,6 +325,7 @@ function openQty(mode){
   var t = mode==='out'?'Use / Remove':mode==='in'?'Receive / Add':'Recount';
   var start = mode==='count' ? (it.qty===''?'':it.qty) : 1;
   modal('<h2>'+t+'</h2>'+
+    (it.warning?'<div class="warn" style="margin:0 0 10px">&#9888; '+esc(it.warning)+'</div>':'')+
     '<div class="confirmitem">'+thumbHtml(it)+'<div><b>'+esc(it.name)+'</b><div class="idl">'+esc(it.id)+' · '+esc(where(it))+'</div><div class="idl">On hand now: <b>'+qtyText(it)+'</b></div></div></div>'+
     '<label>'+(mode==='count'?'Exact number on the shelf right now':'How many?')+'</label>'+
     '<div class="stepper"><button onclick="step(-1)">&minus;</button><input id="amt" type="number" inputmode="numeric" pattern="[0-9]*" min="0" value="'+start+'" oninput="preview()"><button onclick="step(1)">+</button></div>'+
@@ -359,7 +363,7 @@ function opts(list, cur){
 function openEdit(id){
   if(!needMe()) return;
   var it = id ? byId(id) : {name:'',desc:'',type:(S.view==='types'&&S.folder&&S.folder!==NO_TYPE)?S.folder:'',
-    room:(S.view==='rooms'&&S.folder&&S.folder!==NO_ROOM)?S.folder:'',loc:'',unit:'Each',rp:'',rq:'',vendor:'',sku:'',cost:'',brand:'',notes:''};
+    room:(S.view==='rooms'&&S.folder&&S.folder!==NO_ROOM)?S.folder:'',loc:'',unit:'Each',rp:'',rq:'',vendor:'',sku:'',cost:'',brand:'',notes:'',warning:''};
   function f(k,label,type,extra){ return '<label>'+label+'</label><input id="e_'+k+'" type="'+(type||'text')+'" value="'+esc(it[k])+'" '+(extra||'')+'>'; }
   modal('<h2>'+(id?'Edit '+esc(it.id):'New item')+'</h2>'+
     f('name','Item name *')+
@@ -373,6 +377,7 @@ function openEdit(id){
     f('vendor','Supplier / vendor')+
     '<div class="row2"><div>'+f('sku','Vendor item # / SKU')+'</div><div>'+f('cost','Unit cost ($)','number','inputmode="decimal" step="0.01" min="0"')+'</div></div>'+
     f('brand','Brand / manufacturer')+
+    f('warning','Look-alike / safety warning (shows in red)')+
     '<label>Notes</label><textarea id="e_notes">'+esc(it.notes)+'</textarea>'+
     (id?'':'<div class="note">After saving, tap “Add photo” on the item to take its picture.</div>')+
     '<div class="btns"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="saveEdit(\''+(id||'')+'\')">Save</button></div>');
@@ -382,7 +387,7 @@ function roomChips(sel){
   return l.map(function(r){ return '<button type="button" class="chip'+(sel.indexOf(r)>=0?' on':'')+'" data-room="'+esc(r)+'" onclick="this.classList.toggle(\'on\')">'+esc(r)+'</button>'; }).join('');
 }
 function saveEdit(id){
-  var keys=['name','desc','type','loc','unit','rp','rq','vendor','sku','cost','brand','notes'];
+  var keys=['name','desc','type','loc','unit','rp','rq','vendor','sku','cost','brand','notes','warning'];
   var d={}; keys.forEach(function(k){ var el=document.getElementById('e_'+k); if(el) d[k]=el.value.trim(); });
   d.room = Array.prototype.map.call(document.querySelectorAll('#e_rooms .chip.on'), function(b){ return b.getAttribute('data-room'); }).join(', ');
   if(!d.name){ toast('Item name is required',true); return; }
