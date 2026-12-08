@@ -192,6 +192,7 @@ function fixPhotos(){
 }
 function qtyText(it){ return (it.qty===''||it.qty==null) ? '—' : Number(it.qty).toLocaleString(); }
 function roomsOf(it){ return String(it.room||'').split(/\s*,\s*/).filter(Boolean); }
+function unitWord(it){ var u=String(it.unit||'').trim(); return (!u||/^each$/i.test(u))?'':(/s$/i.test(u)?u:u+'s').toLowerCase(); }
 function where(it){ return [roomsOf(it).join(' + '), it.loc].filter(Boolean).join(' · '); }
 function toast(msg, isErr){
   var t=document.getElementById('toast'); t.textContent=msg; t.className='toast'+(isErr?' err':''); t.style.display='block';
@@ -263,7 +264,7 @@ function renderList(items, title, withBack, emptyMsg){
     return '<button class="row" onclick="openItem(\''+esc(it.id)+'\')">'+thumbHtml(it)+
       '<div class="meta"><div class="nm">'+(it.warning?'<span class="warnmark">&#9888;</span> ':'')+esc(it.name)+'</div><div class="sub">'+esc(it.id)+(it.type?' · '+esc(it.type):'')+'</div>'+
       '<div class="sub">'+esc(where(it)||'No location')+'</div></div>'+
-      '<div class="q"><b>'+qtyText(it)+'</b>'+badge(it)+'</div></button>';
+      '<div class="q"><b>'+qtyText(it)+'</b>'+(unitWord(it)?'<div class="idl">'+unitWord(it)+'</div>':'')+badge(it)+'</div></button>';
   }).join('')+'</div>';
 }
 
@@ -281,7 +282,7 @@ function renderItem(it){
     .map(function(r){ return '<dt>'+r[0]+'</dt><dd>'+esc(r[1])+'</dd>'; }).join('');
   return '<div class="crumb"><button onclick="back()">&#8249; Back</button></div>' + hero +
     '<div class="card"><p class="title">'+esc(it.name)+'</p><div class="idl">'+esc(it.id)+'</div>'+
-      '<div class="qtybox" style="margin-top:10px"><div><div class="idl">On hand</div><div class="bigq">'+qtyText(it)+'</div></div><div>'+badge(it)+'</div></div>'+
+      '<div class="qtybox" style="margin-top:10px"><div><div class="idl">On hand'+(unitWord(it)?' ('+unitWord(it)+')':'')+'</div><div class="bigq">'+qtyText(it)+'</div></div><div>'+badge(it)+'</div></div>'+
       '<div class="actions">'+
         '<button class="act a-out" onclick="openQty(\'out\')">&minus; Use / Remove</button>'+
         '<button class="act a-in" onclick="openQty(\'in\')">+ Receive / Add</button>'+
@@ -326,8 +327,8 @@ function openQty(mode){
   var start = mode==='count' ? (it.qty===''?'':it.qty) : 1;
   modal('<h2>'+t+'</h2>'+
     (it.warning?'<div class="warn" style="margin:0 0 10px">&#9888; '+esc(it.warning)+'</div>':'')+
-    '<div class="confirmitem">'+thumbHtml(it)+'<div><b>'+esc(it.name)+'</b><div class="idl">'+esc(it.id)+' · '+esc(where(it))+'</div><div class="idl">On hand now: <b>'+qtyText(it)+'</b></div></div></div>'+
-    '<label>'+(mode==='count'?'Exact number on the shelf right now':'How many?')+'</label>'+
+    '<div class="confirmitem">'+thumbHtml(it)+'<div><b>'+esc(it.name)+'</b><div class="idl">'+esc(it.id)+' · '+esc(where(it))+'</div><div class="idl">On hand now: <b>'+qtyText(it)+(unitWord(it)?' '+unitWord(it):'')+'</b></div></div></div>'+
+    '<label>'+(mode==='count'?'Exact number on the shelf right now':'How many?')+(unitWord(it)?' <b>Count in '+unitWord(it).toUpperCase()+'</b>':'')+'</label>'+
     '<div class="stepper"><button onclick="step(-1)">&minus;</button><input id="amt" type="number" inputmode="numeric" pattern="[0-9]*" min="0" value="'+start+'" oninput="preview()"><button onclick="step(1)">+</button></div>'+
     '<label>Note (optional)</label><input id="note" placeholder="'+(mode==='in'?'e.g., PO #, supplier':'e.g., batch #, reason')+'">'+
     '<div class="change" id="preview"></div>'+
