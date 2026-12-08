@@ -1,0 +1,414 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MWH Inventory">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#2f6f8f">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>MWH Inventory</title>
+<style>
+  :root{
+    --bg:#f4f6f8; --card:#fff; --ink:#1b2430; --muted:#6b7684; --line:#e3e7ec;
+    --brand:#2f6f8f; --brand-ink:#fff; --ok:#2e7d4f; --low:#c0392b; --warn:#b7791f; --need:#6b46c1;
+    --radius:14px;
+  }
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+  button{font:inherit;color:inherit}
+  header{position:sticky;top:0;z-index:10;background:var(--brand);color:var(--brand-ink);padding:calc(10px + env(safe-area-inset-top)) 14px 10px}
+  .bar{display:flex;align-items:center;gap:10px}
+  .bar h1{font-size:18px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .iconbtn{background:rgba(255,255,255,.16);border:0;border-radius:10px;min-width:40px;height:40px;padding:0 10px;color:#fff;font-size:15px}
+  .who{font-size:13px;background:rgba(255,255,255,.16);border:0;border-radius:20px;padding:6px 12px;color:#fff;max-width:40vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .search{margin-top:10px;width:100%;border:0;border-radius:10px;padding:11px 12px;font-size:16px}
+  .tabs{display:flex;gap:6px;margin-top:10px}
+  .tab{flex:1;border:0;border-radius:10px;padding:9px 4px;background:rgba(255,255,255,.16);color:#fff;font-size:14px;font-weight:600}
+  .tab.on{background:#fff;color:var(--brand)}
+  main{padding:12px 12px calc(96px + env(safe-area-inset-bottom))}
+  .crumb{display:flex;align-items:center;gap:8px;margin:2px 2px 10px;font-weight:600}
+  .crumb button{border:0;background:#fff;border-radius:10px;padding:8px 12px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px}
+  .folder{background:var(--card);border-radius:var(--radius);padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.08);border:0;text-align:left;min-height:96px;display:flex;flex-direction:column;justify-content:space-between}
+  .folder .fi{font-size:26px}
+  .folder .fn{font-weight:700;margin-top:4px}
+  .folder .fc{font-size:13px;color:var(--muted)}
+  .badge{display:inline-block;font-size:12px;font-weight:700;border-radius:20px;padding:2px 8px;color:#fff}
+  .b-low{background:var(--low)} .b-ok{background:var(--ok)} .b-need{background:var(--need)} .b-set{background:#9aa4b1}
+  .list{display:flex;flex-direction:column;gap:8px}
+  .row{display:flex;gap:12px;align-items:center;background:var(--card);border-radius:var(--radius);padding:10px;box-shadow:0 1px 3px rgba(0,0,0,.08);border:0;text-align:left;width:100%}
+  .thumb{width:64px;height:64px;border-radius:10px;background:#e9edf2 center/cover no-repeat;flex:none;display:flex;align-items:center;justify-content:center;color:#8a95a3;font-size:12px;text-align:center;overflow:hidden}
+  .row .meta{flex:1;min-width:0}
+  .row .nm{font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .sub{font-size:13px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .q{text-align:right;flex:none}
+  .row .q b{font-size:20px;display:block}
+  .empty{color:var(--muted);text-align:center;padding:40px 10px}
+  .fab{position:fixed;right:16px;bottom:calc(16px + env(safe-area-inset-bottom));background:var(--brand);color:#fff;border:0;border-radius:30px;padding:14px 20px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.25);z-index:20}
+  /* item page */
+  .hero{background:#e9edf2 center/contain no-repeat;border-radius:var(--radius);height:min(62vw,340px);display:flex;align-items:center;justify-content:center;color:#7d8896;position:relative}
+  .photobtn{position:absolute;right:10px;bottom:10px;border:0;border-radius:20px;background:rgba(0,0,0,.6);color:#fff;padding:8px 14px;font-size:14px}
+  .card{background:var(--card);border-radius:var(--radius);padding:14px;box-shadow:0 1px 3px rgba(0,0,0,.08);margin-top:12px}
+  .title{font-size:21px;font-weight:800;margin:0}
+  .idl{font-size:13px;color:var(--muted)}
+  .qtybox{display:flex;align-items:flex-end;justify-content:space-between;gap:10px}
+  .bigq{font-size:44px;font-weight:800;line-height:1}
+  .actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  .act{border:0;border-radius:12px;padding:16px 8px;font-weight:800;font-size:17px;color:#fff}
+  .a-out{background:#c0392b} .a-in{background:#2e7d4f} .a-count{background:#55606e;grid-column:1/3;padding:12px}
+  dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0;font-size:15px}
+  dt{color:var(--muted)} dd{margin:0;word-break:break-word}
+  .hist{font-size:14px}
+  .hist div{padding:8px 0;border-top:1px solid var(--line)}
+  .hist div:first-child{border-top:0}
+  .plus{color:var(--ok);font-weight:700} .minus{color:var(--low);font-weight:700}
+  .link{border:0;background:none;color:var(--brand);font-weight:700;padding:8px 0}
+  /* modal */
+  .scrim{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:50}
+  .scrim.show{display:flex}
+  .sheet{background:#fff;width:100%;max-width:560px;border-radius:18px 18px 0 0;padding:16px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+  .sheet h2{margin:0 0 10px;font-size:19px}
+  label{display:block;font-size:13px;color:var(--muted);margin:10px 0 4px}
+  input,select,textarea{width:100%;font:inherit;font-size:16px;padding:11px 12px;border:1px solid #cfd6de;border-radius:10px;background:#fff}
+  textarea{min-height:64px}
+  .stepper{display:flex;gap:8px;align-items:stretch}
+  .stepper button{width:56px;border:0;border-radius:10px;background:#e9edf2;font-size:24px;font-weight:800}
+  .stepper input{text-align:center;font-size:28px;font-weight:800}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .btns{display:flex;gap:10px;margin-top:16px}
+  .btn{flex:1;border:0;border-radius:12px;padding:14px;font-weight:800;font-size:16px}
+  .btn.primary{background:var(--brand);color:#fff} .btn.ghost{background:#e9edf2}
+  .btn.danger{background:var(--low);color:#fff} .btn.good{background:var(--ok);color:#fff}
+  .confirmitem{display:flex;gap:12px;align-items:center;background:#f4f6f8;border-radius:12px;padding:10px}
+  .confirmitem .thumb{width:84px;height:84px}
+  .change{font-size:22px;font-weight:800;margin-top:12px;text-align:center}
+  .toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom));background:#1b2430;color:#fff;padding:12px 16px;border-radius:12px;font-size:15px;z-index:60;display:none;max-width:90vw;text-align:center}
+  .toast.err{background:var(--low)}
+  .loading{position:fixed;inset:0;background:rgba(255,255,255,.6);display:none;align-items:center;justify-content:center;z-index:70;font-weight:700}
+  .loading.show{display:flex}
+  .chips{display:flex;flex-wrap:wrap;gap:8px}
+  .chip{border:1px solid #cfd6de;background:#fff;border-radius:20px;padding:10px 14px}
+  .chip.on{background:var(--brand);color:#fff;border-color:var(--brand)}
+  .note{font-size:13px;color:var(--muted);margin-top:6px}
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <h1 id="hdr">MWH Inventory</h1>
+    <button class="who" id="whoBtn" onclick="openWho()">Who are you?</button>
+    <button class="iconbtn" onclick="reload(true)" aria-label="Refresh">&#8635;</button>
+  </div>
+  <input class="search" id="q" type="search" placeholder="Search items, IDs, locations…" oninput="onSearch()" autocomplete="off">
+  <div class="tabs">
+    <button class="tab on" data-v="rooms" onclick="setView('rooms')">Rooms</button>
+    <button class="tab" data-v="types" onclick="setView('types')">Item Types</button>
+    <button class="tab" data-v="low" onclick="setView('low')">Low / Needs</button>
+  </div>
+</header>
+<main id="main"><div class="empty">Loading inventory…</div></main>
+<button class="fab" id="fab" onclick="openEdit(null)">+ New Item</button>
+
+<div class="scrim" id="scrim" onclick="if(event.target===this)closeModal()"><div class="sheet" id="sheet"></div></div>
+<div class="toast" id="toast"></div>
+<div class="loading" id="loading">Saving…</div>
+<input type="file" id="cam" accept="image/*" capture="environment" style="display:none" onchange="onPhoto(this)">
+
+<script>
+/* ---------------- state ---------------- */
+var S = { items:[], rooms:[], types:[], people:[], view:'rooms', folder:null, itemId:null, q:'', me:'' };
+var NO_ROOM = 'Room not set', NO_TYPE = 'Type not set';
+try { S.me = localStorage.getItem('mwh_me') || ''; } catch(e){}
+
+/* ---------------- server bridge ---------------- */
+// Talks to the Google Sheet through the Apps Script web app (no Google sign-in needed)
+var API_URL = 'https://script.google.com/macros/s/AKfycbycuUGJbQPiVqrZrrWB1Fo9lkL0FTutWdJ5zZ0RRQ9XSx-MLoxOdlI56UQjQSFf-KQl/exec';
+function call(fn){
+  var args = Array.prototype.slice.call(arguments,1);
+  return fetch(API_URL, {
+    method:'POST', redirect:'follow', credentials:'omit',
+    headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body: JSON.stringify({action:fn, args:args})
+  }).then(function(r){
+    if(!r.ok) throw new Error('Could not reach the inventory sheet (error '+r.status+'). Check your connection and try again.');
+    return r.json();
+  }, function(){ throw new Error('No connection to the inventory sheet. Check your signal or Wi-Fi and try again.'); })
+  .then(function(j){ if(!j || !j.ok) throw new Error((j && j.error) || 'Something went wrong.'); return j.data; })
+  .catch(function(e){ throw (e && e.message) ? e.message : String(e); });
+}
+
+function reload(showToast){
+  return call('getData').then(function(d){
+    S.items=d.items; S.rooms=d.rooms; S.types=d.types; S.people=d.people;
+    render();
+    if(showToast) toast('Up to date');
+    if(!S.me) openWho();
+  }).catch(err);
+}
+
+/* ---------------- helpers ---------------- */
+function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
+function byId(id){ for(var i=0;i<S.items.length;i++) if(S.items[i].id===id) return S.items[i]; return null; }
+function state(it){
+  if(it.qty==='' || it.qty==null) return 'need';
+  if(it.rp==='' || it.rp==null) return 'set';
+  return Number(it.qty) <= Number(it.rp) ? 'low' : 'ok';
+}
+function badge(it){
+  var s=state(it);
+  if(s==='need') return '<span class="badge b-need">Count needed</span>';
+  if(s==='low') return '<span class="badge b-low">Low – reorder</span>';
+  if(s==='ok') return '<span class="badge b-ok">OK</span>';
+  return '';
+}
+function thumbUrl(it, size){ return it.photo ? 'https://drive.google.com/thumbnail?id='+encodeURIComponent(it.photo)+'&sz=w'+(size||300) : ''; }
+var photoCache = {};
+function thumbHtml(it, cls, size){
+  if(!it.photo) return '<div class="'+(cls||'thumb')+'">No photo</div>';
+  var src = photoCache[it.photo] || thumbUrl(it,size);
+  return '<div class="'+(cls||'thumb')+'" data-photo="'+esc(it.photo)+'" style="background-image:url(\''+src+'\')"></div>';
+}
+// If the Drive thumbnail link is blocked, fetch the photo through the script instead
+function fixPhotos(){
+  var els = document.querySelectorAll('[data-photo]');
+  Array.prototype.forEach.call(els, function(el){
+    var id = el.getAttribute('data-photo');
+    if(photoCache[id]) return;
+    var img = new Image();
+    img.onerror = function(){
+      call('getPhoto', id).then(function(u){ photoCache[id]=u;
+        document.querySelectorAll('[data-photo="'+id+'"]').forEach(function(x){ x.style.backgroundImage='url('+u+')'; });
+      }).catch(function(){});
+    };
+    img.src = thumbUrl({photo:id},300);
+  });
+}
+function qtyText(it){ return (it.qty===''||it.qty==null) ? '—' : Number(it.qty).toLocaleString(); }
+function where(it){ return [it.room, it.loc].filter(Boolean).join(' · '); }
+function toast(msg, isErr){
+  var t=document.getElementById('toast'); t.textContent=msg; t.className='toast'+(isErr?' err':''); t.style.display='block';
+  clearTimeout(toast._t); toast._t=setTimeout(function(){ t.style.display='none'; }, isErr?6000:2200);
+}
+function err(e){ busy(false); toast(String(e).replace(/^Error:\s*/,''), true); }
+function busy(on,msg){ var l=document.getElementById('loading'); l.textContent=msg||'Saving…'; l.className='loading'+(on?' show':''); }
+function setMe(name){ S.me=name; try{ localStorage.setItem('mwh_me',name); }catch(e){} updateWho(); }
+function updateWho(){ document.getElementById('whoBtn').textContent = S.me ? S.me : 'Who are you?'; }
+function needMe(){ if(!S.me){ openWho(); return false; } return true; }
+
+/* ---------------- navigation ---------------- */
+function setView(v){ S.view=v; S.folder=null; S.itemId=null; render(); window.scrollTo(0,0); }
+function openFolder(name){ S.folder=name; S.itemId=null; render(); window.scrollTo(0,0); }
+function openItem(id){ S.itemId=id; render(); window.scrollTo(0,0); loadHistory(id); }
+function back(){ if(S.itemId){ S.itemId=null; } else { S.folder=null; } render(); }
+function onSearch(){ S.q=document.getElementById('q').value.trim().toLowerCase(); S.itemId=null; render(); }
+
+/* ---------------- render ---------------- */
+function render(){
+  updateWho();
+  document.querySelectorAll('.tab').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===S.view && !S.q); });
+  var m=document.getElementById('main');
+  document.getElementById('fab').style.display = S.itemId ? 'none' : 'block';
+  if(S.itemId){ m.innerHTML=renderItem(byId(S.itemId)); fixPhotos(); return; }
+  if(S.q){ m.innerHTML=renderList(searchItems(), 'Search results', false); fixPhotos(); return; }
+  if(S.view==='low'){
+    var low=S.items.filter(function(i){return state(i)==='low';});
+    var need=S.items.filter(function(i){return state(i)==='need';});
+    m.innerHTML = renderList(low,'Low – reorder ('+low.length+')',false,'Nothing is at or below its reorder point.') +
+                  '<div style="height:14px"></div>' + renderList(need,'Count needed ('+need.length+')',false,'Every item has a count.');
+    fixPhotos(); return;
+  }
+  var key = S.view==='rooms' ? 'room' : 'type';
+  var blank = S.view==='rooms' ? NO_ROOM : NO_TYPE;
+  if(S.folder){
+    var its=S.items.filter(function(i){ return (i[key]||blank)===S.folder; });
+    m.innerHTML=renderList(its, S.folder, true, 'No items here yet. Tap “+ New Item” to add one.');
+    fixPhotos(); return;
+  }
+  var names = (S.view==='rooms' ? S.rooms : S.types).slice();
+  S.items.forEach(function(i){ var n=i[key]||blank; if(names.indexOf(n)<0) names.push(n); });
+  var icon = S.view==='rooms' ? '&#127970;' : '&#128193;';
+  m.innerHTML = '<div class="grid">' + names.map(function(n){
+    var its=S.items.filter(function(i){ return (i[key]||blank)===n; });
+    var low=its.filter(function(i){return state(i)==='low';}).length;
+    return '<button class="folder" onclick="openFolder(this.getAttribute(\'data-n\'))" data-n="'+esc(n)+'">'+
+      '<div><div class="fi">'+icon+'</div><div class="fn">'+esc(n)+'</div></div>'+
+      '<div class="fc">'+its.length+' item'+(its.length===1?'':'s')+(low?' &nbsp;<span class="badge b-low">'+low+' low</span>':'')+'</div></button>';
+  }).join('') + '</div>';
+}
+
+function searchItems(){
+  var q=S.q;
+  return S.items.filter(function(i){
+    return [i.id,i.name,i.desc,i.type,i.room,i.loc,i.vendor,i.sku,i.notes].join(' ').toLowerCase().indexOf(q)>=0;
+  });
+}
+
+function renderList(items, title, withBack, emptyMsg){
+  items = items.slice().sort(function(a,b){ return a.name.localeCompare(b.name); });
+  var h = '<div class="crumb">'+(withBack?'<button onclick="back()">&#8249; Back</button>':'')+'<span>'+esc(title)+'</span></div>';
+  if(!items.length) return h+'<div class="empty">'+(emptyMsg||'No matching items.')+'</div>';
+  return h+'<div class="list">'+items.map(function(it){
+    return '<button class="row" onclick="openItem(\''+esc(it.id)+'\')">'+thumbHtml(it)+
+      '<div class="meta"><div class="nm">'+esc(it.name)+'</div><div class="sub">'+esc(it.id)+(it.type?' · '+esc(it.type):'')+'</div>'+
+      '<div class="sub">'+esc(where(it)||'No location')+'</div></div>'+
+      '<div class="q"><b>'+qtyText(it)+'</b>'+badge(it)+'</div></button>';
+  }).join('')+'</div>';
+}
+
+function renderItem(it){
+  if(!it) return '<div class="empty">Item not found. <button class="link" onclick="back()">Back</button></div>';
+  var hero = it.photo
+    ? '<div class="hero" data-photo="'+esc(it.photo)+'" style="background-image:url(\''+(photoCache[it.photo]||thumbUrl(it,1000))+'\')">'
+    : '<div class="hero">No photo yet';
+  hero += '<button class="photobtn" onclick="takePhoto()">&#128247; '+(it.photo?'Change photo':'Add photo')+'</button></div>';
+  var rows = [['Item type',it.type],['Room',it.room],['Location',it.loc],['Description',it.desc],['Size / unit',it.unit],
+    ['Reorder point',it.rp],['Reorder qty',it.rq],['Supplier',it.vendor],['SKU',it.sku],['Unit cost',it.cost===''?'':'$'+it.cost],
+    ['Brand',it.brand],['Last updated',it.updated+(it.by?' by '+it.by:'')],['Notes',it.notes]]
+    .filter(function(r){ return r[1]!=='' && r[1]!=null; })
+    .map(function(r){ return '<dt>'+r[0]+'</dt><dd>'+esc(r[1])+'</dd>'; }).join('');
+  return '<div class="crumb"><button onclick="back()">&#8249; Back</button></div>' + hero +
+    '<div class="card"><p class="title">'+esc(it.name)+'</p><div class="idl">'+esc(it.id)+'</div>'+
+      '<div class="qtybox" style="margin-top:10px"><div><div class="idl">On hand</div><div class="bigq">'+qtyText(it)+'</div></div><div>'+badge(it)+'</div></div>'+
+      '<div class="actions">'+
+        '<button class="act a-out" onclick="openQty(\'out\')">&minus; Use / Remove</button>'+
+        '<button class="act a-in" onclick="openQty(\'in\')">+ Receive / Add</button>'+
+        '<button class="act a-count" onclick="openQty(\'count\')">Recount (set exact number)</button>'+
+      '</div></div>'+
+    '<div class="card"><dl>'+rows+'</dl><button class="link" onclick="openEdit(\''+esc(it.id)+'\')">Edit item details</button></div>'+
+    '<div class="card"><div style="font-weight:700;margin-bottom:6px">Recent activity</div><div class="hist" id="hist">Loading…</div></div>';
+}
+
+function loadHistory(id){
+  call('getHistory', id).then(function(h){
+    var el=document.getElementById('hist'); if(!el || S.itemId!==id) return;
+    if(!h.length){ el.innerHTML='<div>No app activity yet.</div>'; return; }
+    el.innerHTML=h.map(function(x){
+      var cls = String(x.change).charAt(0)==='-' ? 'minus' : 'plus';
+      return '<div><span class="'+cls+'">'+esc(x.change)+'</span> &nbsp;'+esc(x.action)+' → '+esc(x.after)+
+        '<br><span class="idl">'+esc(x.when)+' · '+esc(x.person)+(x.note?' · '+esc(x.note):'')+'</span></div>';
+    }).join('');
+  }).catch(function(){ var el=document.getElementById('hist'); if(el) el.textContent='Could not load activity.'; });
+}
+
+/* ---------------- modals ---------------- */
+function modal(html){ document.getElementById('sheet').innerHTML=html; document.getElementById('scrim').classList.add('show'); }
+function closeModal(){ document.getElementById('scrim').classList.remove('show'); }
+
+function openWho(){
+  var ppl=S.people.slice(); if(S.me && ppl.indexOf(S.me)<0) ppl.push(S.me);
+  modal('<h2>Who is using the app?</h2><div class="note">Your name is saved on every change you make.</div>'+
+    '<div class="chips" style="margin-top:12px">'+ppl.map(function(p){
+      return '<button class="chip'+(p===S.me?' on':'')+'" onclick="setMe(this.textContent);closeModal();render()">'+esc(p)+'</button>';
+    }).join('')+'</div>'+
+    '<label>Not listed? Type your name</label><input id="newme" placeholder="Your name">'+
+    '<div class="btns"><button class="btn primary" onclick="var v=document.getElementById(\'newme\').value.trim(); if(v){setMe(v);closeModal();render();}">Save name</button></div>'+
+    '<div class="note">To add someone permanently, add their name to the Settings tab in the sheet (People column).</div>');
+}
+
+var QTY = {mode:null};
+function openQty(mode){
+  if(!needMe()) return;
+  var it=byId(S.itemId); QTY.mode=mode;
+  var t = mode==='out'?'Use / Remove':mode==='in'?'Receive / Add':'Recount';
+  var start = mode==='count' ? (it.qty===''?'':it.qty) : 1;
+  modal('<h2>'+t+'</h2>'+
+    '<div class="confirmitem">'+thumbHtml(it)+'<div><b>'+esc(it.name)+'</b><div class="idl">'+esc(it.id)+' · '+esc(where(it))+'</div><div class="idl">On hand now: <b>'+qtyText(it)+'</b></div></div></div>'+
+    '<label>'+(mode==='count'?'Exact number on the shelf right now':'How many?')+'</label>'+
+    '<div class="stepper"><button onclick="step(-1)">&minus;</button><input id="amt" type="number" inputmode="numeric" pattern="[0-9]*" min="0" value="'+start+'" oninput="preview()"><button onclick="step(1)">+</button></div>'+
+    '<label>Note (optional)</label><input id="note" placeholder="'+(mode==='in'?'e.g., PO #, supplier':'e.g., batch #, reason')+'">'+
+    '<div class="change" id="preview"></div>'+
+    '<div class="btns"><button class="btn ghost" onclick="closeModal()">Cancel</button>'+
+    '<button class="btn '+(mode==='out'?'danger':mode==='in'?'good':'primary')+'" id="go" onclick="submitQty()">Confirm</button></div>');
+  fixPhotos(); preview();
+}
+function step(d){ var a=document.getElementById('amt'); var v=Math.max(0,(parseInt(a.value,10)||0)+d); a.value=v; preview(); }
+function preview(){
+  var it=byId(S.itemId), n=parseInt(document.getElementById('amt').value,10), cur=(it.qty===''?0:Number(it.qty)), p=document.getElementById('preview');
+  if(isNaN(n)||n<0){ p.textContent=''; return; }
+  var after = QTY.mode==='in'?cur+n : QTY.mode==='out'?cur-n : n;
+  p.innerHTML = (after<0) ? '<span style="color:var(--low)">Only '+cur+' on hand</span>' : qtyText(it)+' &rarr; '+after.toLocaleString();
+}
+function submitQty(){
+  var it=byId(S.itemId), n=parseInt(document.getElementById('amt').value,10), note=document.getElementById('note').value.trim();
+  if(isNaN(n)||n<0){ toast('Enter a number',true); return; }
+  busy(true);
+  call('adjustQty', it.id, n, QTY.mode, S.me, note).then(function(upd){
+    replaceItem(upd); busy(false); closeModal(); render(); loadHistory(upd.id);
+    toast(upd.name+': now '+qtyText(upd));
+  }).catch(err);
+}
+function replaceItem(upd){
+  for(var i=0;i<S.items.length;i++) if(S.items[i].id===upd.id){ S.items[i]=upd; return; }
+  S.items.push(upd);
+}
+
+function opts(list, cur){
+  var l=list.slice(); if(cur && l.indexOf(cur)<0) l.push(cur);
+  return '<option value="">— choose —</option>'+l.map(function(x){ return '<option'+(x===cur?' selected':'')+'>'+esc(x)+'</option>'; }).join('');
+}
+function openEdit(id){
+  if(!needMe()) return;
+  var it = id ? byId(id) : {name:'',desc:'',type:(S.view==='types'&&S.folder&&S.folder!==NO_TYPE)?S.folder:'',
+    room:(S.view==='rooms'&&S.folder&&S.folder!==NO_ROOM)?S.folder:'',loc:'',unit:'Each',rp:'',rq:'',vendor:'',sku:'',cost:'',brand:'',notes:''};
+  function f(k,label,type,extra){ return '<label>'+label+'</label><input id="e_'+k+'" type="'+(type||'text')+'" value="'+esc(it[k])+'" '+(extra||'')+'>'; }
+  modal('<h2>'+(id?'Edit '+esc(it.id):'New item')+'</h2>'+
+    f('name','Item name *')+
+    f('desc','Description (what it looks like)')+
+    '<div class="row2"><div><label>Item type</label><select id="e_type">'+opts(S.types,it.type)+'</select></div>'+
+    '<div><label>Room</label><select id="e_room">'+opts(S.rooms,it.room)+'</select></div></div>'+
+    f('loc','Location in room (rack, shelf, bin)')+
+    (id?'':'<div class="row2"><div><label>Quantity on hand</label><input id="e_qty" type="number" inputmode="numeric" min="0" placeholder="blank = not counted"></div><div>'+f('unit','Size / unit')+'</div></div>')+
+    (id?f('unit','Size / unit'):'')+
+    '<div class="row2"><div>'+f('rp','Reorder point','number','inputmode="numeric" min="0"')+'</div><div>'+f('rq','Reorder qty','number','inputmode="numeric" min="0"')+'</div></div>'+
+    f('vendor','Supplier / vendor')+
+    '<div class="row2"><div>'+f('sku','Vendor item # / SKU')+'</div><div>'+f('cost','Unit cost ($)','number','inputmode="decimal" step="0.01" min="0"')+'</div></div>'+
+    f('brand','Brand / manufacturer')+
+    '<label>Notes</label><textarea id="e_notes">'+esc(it.notes)+'</textarea>'+
+    (id?'':'<div class="note">After saving, tap “Add photo” on the item to take its picture.</div>')+
+    '<div class="btns"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="saveEdit(\''+(id||'')+'\')">Save</button></div>');
+}
+function saveEdit(id){
+  var keys=['name','desc','type','room','loc','unit','rp','rq','vendor','sku','cost','brand','notes'];
+  var d={}; keys.forEach(function(k){ var el=document.getElementById('e_'+k); if(el) d[k]=el.value.trim(); });
+  if(!d.name){ toast('Item name is required',true); return; }
+  if(id) d.id=id; else d.qty=document.getElementById('e_qty').value.trim();
+  busy(true);
+  call('saveItem', d, S.me).then(function(upd){
+    replaceItem(upd); busy(false); closeModal(); S.itemId=upd.id; S.q=''; document.getElementById('q').value=''; render(); loadHistory(upd.id);
+    toast(id?'Saved':'Added '+upd.id);
+  }).catch(err);
+}
+
+/* ---------------- photos ---------------- */
+function takePhoto(){ if(!needMe()) return; var c=document.getElementById('cam'); c.value=''; c.click(); }
+function onPhoto(input){
+  var file=input.files && input.files[0]; if(!file) return;
+  busy(true,'Uploading photo…');
+  var reader=new FileReader();
+  reader.onload=function(){
+    var img=new Image();
+    img.onload=function(){
+      var max=1200, w=img.width, h=img.height, s=Math.min(1, max/Math.max(w,h));
+      var cv=document.createElement('canvas'); cv.width=Math.round(w*s); cv.height=Math.round(h*s);
+      cv.getContext('2d').drawImage(img,0,0,cv.width,cv.height);
+      var url=cv.toDataURL('image/jpeg',0.82);
+      var id=S.itemId;
+      call('uploadPhoto', id, url, S.me).then(function(upd){
+        photoCache[upd.photo]=url; replaceItem(upd); busy(false); render(); loadHistory(id); toast('Photo saved');
+      }).catch(err);
+    };
+    img.onerror=function(){ err('That file could not be opened as a photo.'); };
+    img.src=reader.result;
+  };
+  reader.readAsDataURL(file);
+}
+
+reload(false);
+</script>
+</body>
+</html>
