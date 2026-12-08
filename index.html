@@ -189,7 +189,8 @@ function fixPhotos(){
   });
 }
 function qtyText(it){ return (it.qty===''||it.qty==null) ? '—' : Number(it.qty).toLocaleString(); }
-function where(it){ return [it.room, it.loc].filter(Boolean).join(' · '); }
+function roomsOf(it){ return String(it.room||'').split(/\s*,\s*/).filter(Boolean); }
+function where(it){ return [roomsOf(it).join(' + '), it.loc].filter(Boolean).join(' · '); }
 function toast(msg, isErr){
   var t=document.getElementById('toast'); t.textContent=msg; t.className='toast'+(isErr?' err':''); t.style.display='block';
   clearTimeout(toast._t); toast._t=setTimeout(function(){ t.style.display='none'; }, isErr?6000:2200);
@@ -225,21 +226,25 @@ function render(){
   var key = S.view==='rooms' ? 'room' : 'type';
   var blank = S.view==='rooms' ? NO_ROOM : NO_TYPE;
   if(S.folder){
-    var its=S.items.filter(function(i){ return (i[key]||blank)===S.folder; });
+    var its=S.items.filter(function(i){ return inFolder(i,key,blank,S.folder); });
     m.innerHTML=renderList(its, S.folder, true, 'No items here yet. Tap “+ New Item” to add one.');
     fixPhotos(); return;
   }
   var names = (S.view==='rooms' ? S.rooms : S.types).slice();
-  S.items.forEach(function(i){ var n=i[key]||blank; if(names.indexOf(n)<0) names.push(n); });
+  S.items.forEach(function(i){ folderNames(i,key,blank).forEach(function(n){ if(names.indexOf(n)<0) names.push(n); }); });
   var icon = S.view==='rooms' ? '&#127970;' : '&#128193;';
   m.innerHTML = '<div class="grid">' + names.map(function(n){
-    var its=S.items.filter(function(i){ return (i[key]||blank)===n; });
+    var its=S.items.filter(function(i){ return inFolder(i,key,blank,n); });
     var low=its.filter(function(i){return state(i)==='low';}).length;
     return '<button class="folder" onclick="openFolder(this.getAttribute(\'data-n\'))" data-n="'+esc(n)+'">'+
       '<div><div class="fi">'+icon+'</div><div class="fn">'+esc(n)+'</div></div>'+
       '<div class="fc">'+its.length+' item'+(its.length===1?'':'s')+(low?' &nbsp;<span class="badge b-low">'+low+' low</span>':'')+'</div></button>';
   }).join('') + '</div>';
 }
+
+// An item can be in more than one room (Room cell like "Main Room, Storage Room")
+function folderNames(i,key,blank){ if(key==='room'){ var r=roomsOf(i); return r.length?r:[blank]; } return [i[key]||blank]; }
+function inFolder(i,key,blank,name){ return folderNames(i,key,blank).indexOf(name)>=0; }
 
 function searchItems(){
   var q=S.q;
@@ -266,7 +271,7 @@ function renderItem(it){
     ? '<div class="hero" data-photo="'+esc(it.photo)+'" style="background-image:url(\''+(photoCache[it.photo]||thumbUrl(it,1000))+'\')">'
     : '<div class="hero">No photo yet';
   hero += '<button class="photobtn" onclick="takePhoto()">&#128247; '+(it.photo?'Change photo':'Add photo')+'</button></div>';
-  var rows = [['Item type',it.type],['Room',it.room],['Location',it.loc],['Description',it.desc],['Size / unit',it.unit],
+  var rows = [['Item type',it.type],[roomsOf(it).length>1?'Rooms':'Room',roomsOf(it).join(', ')],['Location',it.loc],['Description',it.desc],['Size / unit',it.unit],
     ['Reorder point',it.rp],['Reorder qty',it.rq],['Supplier',it.vendor],['SKU',it.sku],['Unit cost',it.cost===''?'':'$'+it.cost],
     ['Brand',it.brand],['Last updated',it.updated+(it.by?' by '+it.by:'')],['Notes',it.notes]]
     .filter(function(r){ return r[1]!=='' && r[1]!=null; })
@@ -359,9 +364,9 @@ function openEdit(id){
   modal('<h2>'+(id?'Edit '+esc(it.id):'New item')+'</h2>'+
     f('name','Item name *')+
     f('desc','Description (what it looks like)')+
-    '<div class="row2"><div><label>Item type</label><select id="e_type">'+opts(S.types,it.type)+'</select></div>'+
-    '<div><label>Room</label><select id="e_room">'+opts(S.rooms,it.room)+'</select></div></div>'+
-    f('loc','Location in room (rack, shelf, bin)')+
+    '<label>Item type</label><select id="e_type">'+opts(S.types,it.type)+'</select>'+
+    '<label>Room(s) – tap every room where this item is kept</label><div class="chips" id="e_rooms">'+roomChips(roomsOf(it))+'</div>'+
+    '<label>Location in each room (rack, shelf, bin)</label><textarea id="e_loc" rows="2" placeholder="e.g., Main Room: wire rack · Storage Room: shelf 3">'+esc(it.loc)+'</textarea>'+
     (id?'':'<div class="row2"><div><label>Quantity on hand</label><input id="e_qty" type="number" inputmode="numeric" min="0" placeholder="blank = not counted"></div><div>'+f('unit','Size / unit')+'</div></div>')+
     (id?f('unit','Size / unit'):'')+
     '<div class="row2"><div>'+f('rp','Reorder point','number','inputmode="numeric" min="0"')+'</div><div>'+f('rq','Reorder qty','number','inputmode="numeric" min="0"')+'</div></div>'+
@@ -372,9 +377,14 @@ function openEdit(id){
     (id?'':'<div class="note">After saving, tap “Add photo” on the item to take its picture.</div>')+
     '<div class="btns"><button class="btn ghost" onclick="closeModal()">Cancel</button><button class="btn primary" onclick="saveEdit(\''+(id||'')+'\')">Save</button></div>');
 }
+function roomChips(sel){
+  var l=S.rooms.slice(); sel.forEach(function(r){ if(l.indexOf(r)<0) l.push(r); });
+  return l.map(function(r){ return '<button type="button" class="chip'+(sel.indexOf(r)>=0?' on':'')+'" data-room="'+esc(r)+'" onclick="this.classList.toggle(\'on\')">'+esc(r)+'</button>'; }).join('');
+}
 function saveEdit(id){
-  var keys=['name','desc','type','room','loc','unit','rp','rq','vendor','sku','cost','brand','notes'];
+  var keys=['name','desc','type','loc','unit','rp','rq','vendor','sku','cost','brand','notes'];
   var d={}; keys.forEach(function(k){ var el=document.getElementById('e_'+k); if(el) d[k]=el.value.trim(); });
+  d.room = Array.prototype.map.call(document.querySelectorAll('#e_rooms .chip.on'), function(b){ return b.getAttribute('data-room'); }).join(', ');
   if(!d.name){ toast('Item name is required',true); return; }
   if(id) d.id=id; else d.qty=document.getElementById('e_qty').value.trim();
   busy(true);
