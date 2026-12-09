@@ -148,19 +148,37 @@ try { S.me = localStorage.getItem('mwh_me') || ''; } catch(e){}
 /* ---------------- server bridge ---------------- */
 // Talks to the Google Sheet through the Apps Script web app (no Google sign-in needed)
 var API_URL = 'https://script.google.com/macros/s/AKfycbycuUGJbQPiVqrZrrWB1Fo9lkL0FTutWdJ5zZ0RRQ9XSx-MLoxOdlI56UQjQSFf-KQl/exec';
-function call(fn){
-  var args = Array.prototype.slice.call(arguments,1);
+var READS = {getData:1, getHistory:1, getPhoto:1};
+function post1(fn, args, ms){
+  var ctl = ('AbortController' in window) ? new AbortController() : null;
+  var timer = setTimeout(function(){ if(ctl) ctl.abort(); }, ms);
   return fetch(API_URL, {
-    method:'POST', redirect:'follow', credentials:'omit',
+    method:'POST', redirect:'follow', credentials:'omit', cache:'no-store', signal: ctl ? ctl.signal : undefined,
     headers:{'Content-Type':'text/plain;charset=utf-8'},
     body: JSON.stringify({action:fn, args:args})
   }).then(function(r){
-    if(!r.ok) throw new Error('Could not reach the inventory sheet (error '+r.status+'). Check your connection and try again.');
+    clearTimeout(timer);
+    if(!r.ok) throw new Error('HTTP '+r.status);
     return r.json();
-  }, function(){ throw new Error('No connection to the inventory sheet. Check your signal or Wi-Fi and try again.'); })
-  .then(function(j){ if(!j || !j.ok) throw new Error((j && j.error) || 'Something went wrong.'); return j.data; })
-  .catch(function(e){ throw (e && e.message) ? e.message : String(e); });
+  }, function(e){ clearTimeout(timer); throw new Error(e && e.name==='AbortError' ? 'TIMEOUT' : 'NETWORK'); });
 }
+// Reads are retried automatically if Google's reply gets stuck.
+// Saves are NOT retried (the save may already have gone through), so we tell the person to check first.
+function call(fn){
+  var args = Array.prototype.slice.call(arguments,1);
+  var isRead = !!READS[fn], tries = isRead ? 3 : 1, attempt = 0;
+  function go(){
+    attempt++;
+    return post1(fn, args, isRead ? 10000 : 30000).catch(function(e){
+      if(attempt < tries){ if(fn==='getData') loadingMsg('Still connecting to the inventory sheet… (try '+(attempt+1)+' of '+tries+')'); return go(); }
+      if(!isRead) throw new Error('No answer from the inventory sheet, so this change may or may not have saved. Tap ↻ and check the count before trying again.');
+      throw new Error(e.message==='NETWORK' ? 'No connection. Check your signal or Wi-Fi, then tap ↻.' : 'The inventory sheet is not answering right now. Tap ↻ to try again.');
+    });
+  }
+  return go().then(function(j){ if(!j || !j.ok) throw new Error((j && j.error) || 'Something went wrong.'); return j.data; })
+    .catch(function(e){ throw (e && e.message) ? e.message : String(e); });
+}
+function loadingMsg(t){ var m=document.getElementById('main'); if(m && !S.items.length) m.innerHTML='<div class="empty">'+esc(t)+'</div>'; }
 
 function reload(showToast){
   return call('getData').then(function(d){
@@ -168,7 +186,10 @@ function reload(showToast){
     render();
     if(showToast) toast('Up to date');
     if(!S.me) openWho();
-  }).catch(err);
+  }).catch(function(e){
+    err(e);
+    if(!S.items.length) document.getElementById('main').innerHTML='<div class="empty">'+esc(String(e))+'<br><br><button class="btn primary" style="max-width:220px" onclick="loadingMsg(\'Loading inventory…\');reload(false)">Try again</button></div>';
+  });
 }
 
 /* ---------------- helpers ---------------- */
