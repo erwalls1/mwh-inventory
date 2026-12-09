@@ -148,6 +148,17 @@ try { S.me = localStorage.getItem('mwh_me') || ''; } catch(e){}
 /* ---------------- server bridge ---------------- */
 // Talks to the Google Sheet through the Apps Script web app (no Google sign-in needed)
 var API_URL = 'https://script.google.com/macros/s/AKfycbycuUGJbQPiVqrZrrWB1Fo9lkL0FTutWdJ5zZ0RRQ9XSx-MLoxOdlI56UQjQSFf-KQl/exec';
+var APP_VERSION = '2026-12-09b';
+// Picks up new versions of the app by itself: checks when the app opens and whenever it comes back to the screen.
+function checkUpdate(){
+  if(location.protocol==='file:') return;
+  fetch('index.html?check='+Date.now(), {cache:'no-store'}).then(function(r){ return r.text(); }).then(function(t){
+    var m = /APP_VERSION = '([^']+)'/.exec(t);
+    if(m && m[1] !== APP_VERSION && !document.getElementById('scrim').classList.contains('show')) location.replace('./?v='+encodeURIComponent(m[1]));
+  }).catch(function(){});
+}
+document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible'){ checkUpdate(); if(!S.items.length) reload(false); } });
+setTimeout(checkUpdate, 3000);
 var READS = {getData:1, getHistory:1, getPhoto:1};
 function post1(fn, args, ms){
   var ctl = ('AbortController' in window) ? new AbortController() : null;
