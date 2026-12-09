@@ -97,6 +97,22 @@
   .note{font-size:13px;color:var(--muted);margin-top:6px}
   .warn{background:#fdecea;border:2px solid #c0392b;color:#8e1b10;border-radius:12px;padding:10px 12px;font-weight:700;margin:12px 0 0}
   .warnmark{color:#c0392b}
+  .fab2{position:fixed;left:16px;bottom:calc(16px + env(safe-area-inset-bottom));background:#2e7d4f;color:#fff;border:0;border-radius:30px;padding:14px 20px;font-weight:700;box-shadow:0 4px 12px rgba(0,0,0,.25);z-index:20}
+  .vline{border:2px solid var(--line);border-radius:12px;padding:10px;margin-top:10px;background:#fff}
+  .vline.need{border-color:#b7791f;background:#fff8e6}
+  .vline .said{font-size:13px;color:var(--muted);margin-bottom:6px}
+  .vline .top{display:flex;gap:10px;align-items:center}
+  .vline .thumb{width:56px;height:56px}
+  .vline select{margin-top:0}
+  .vline .qrow{display:flex;gap:8px;align-items:center;margin-top:8px}
+  .vline .qrow input{width:90px;text-align:center;font-weight:800;font-size:20px}
+  .vline .unitnote{font-size:13px;font-weight:700;color:#8e1b10;margin-top:6px}
+  .seg{display:flex;gap:6px;margin:8px 0}
+  .seg button{flex:1;border:1px solid #cfd6de;background:#fff;border-radius:10px;padding:10px;font-weight:700}
+  .seg button.on.out{background:var(--low);color:#fff;border-color:var(--low)}
+  .seg button.on.in{background:var(--ok);color:#fff;border-color:var(--ok)}
+  .micbtn{width:100%;border:0;border-radius:12px;padding:14px;font-weight:800;font-size:17px;background:#2e7d4f;color:#fff;margin-top:8px}
+  .micbtn.rec{background:var(--low)}
 </style>
 </head>
 <body>
@@ -115,6 +131,7 @@
 </header>
 <main id="main"><div class="empty">Loading inventory…</div></main>
 <button class="fab" id="fab" onclick="openEdit(null)">+ New Item</button>
+<button class="fab2" id="fab2" onclick="openVoice()">&#127908; Speak</button>
 
 <div class="scrim" id="scrim" onclick="if(event.target===this)closeModal()"><div class="sheet" id="sheet"></div></div>
 <div class="toast" id="toast"></div>
@@ -217,6 +234,7 @@ function render(){
   document.querySelectorAll('.tab').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===S.view && !S.q); });
   var m=document.getElementById('main');
   document.getElementById('fab').style.display = S.itemId ? 'none' : 'block';
+  document.getElementById('fab2').style.display = S.itemId ? 'none' : 'block';
   if(S.itemId){ m.innerHTML=renderItem(byId(S.itemId)); fixPhotos(); return; }
   if(S.q){ m.innerHTML=renderList(searchItems(), 'Search results', false); fixPhotos(); return; }
   if(S.view==='low'){
@@ -422,6 +440,167 @@ function onPhoto(input){
     img.src=reader.result;
   };
   reader.readAsDataURL(file);
+}
+
+/* ---------------- voice / quick entry ---------------- */
+// Ashley says (or types) e.g. "I'm getting 5 30mL bottles, 5 caps, and 5 nasal spray 300 labels".
+// Nothing changes until she reviews the matches and taps Confirm.
+var V = { mode:'out', lines:[], rec:null };
+var NUMW = {zero:0,one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12,thirteen:13,fourteen:14,fifteen:15,sixteen:16,seventeen:17,eighteen:18,nineteen:19,twenty:20,thirty:30,forty:40,fifty:50,sixty:60,seventy:70,eighty:80,ninety:90,hundred:100,dozen:12,a:1,an:1};
+var STOP = 'i im i\'m m s t ve ll am is are we were was getting get got grabbing grab grabbed taking take took using use used pulling pull pulled out of from the inventory stock please and also plus some for to in into back put putting adding add added received receiving got of a an my me it them these those that this'.split(' ');
+var TYPEWORD = {label:'Labels', cap:'Caps & Applicators', applicator:'Caps & Applicators', bag:'Bags & Mailers', mailer:'Bags & Mailers', box:'Bags & Mailers', bottle:'Jars & Bottles', jar:'Jars & Bottles', beaker:'Glassware', cylinder:'Glassware', funnel:'Glassware'};
+
+function vnorm(t){
+  t = ' '+String(t||'').toLowerCase().replace(/[’']/g,"'")+' ';
+  t = t.replace(/\b(milliliters?|millilitres?|mls?|m l)\b/g,'ml').replace(/\b(milligrams?|mgs?|m g)\b/g,'mg');
+  t = t.replace(/(\d+)\s*(ml|mg)\b/g,'$1$2');
+  t = t.replace(/[^a-z0-9&+ ]+/g,' ');
+  // number words to digits ("twenty five" -> 25)
+  var w = t.split(/\s+/), out=[];
+  for(var i=0;i<w.length;i++){
+    var x=w[i];
+    if(x in NUMW && x!=='a' && x!=='an'){
+      var v=NUMW[x];
+      if(v>=20 && v<100 && NUMW[w[i+1]]!==undefined && NUMW[w[i+1]]<10 && w[i+1]!=='a' && w[i+1]!=='an'){ v+=NUMW[w[i+1]]; i++; }
+      if(w[i+1]==='hundred'){ v*=100; i++; }
+      if(w[i+1]==='ml'||w[i+1]==='mg'){ out.push(v+w[i+1]); i++; continue; }
+      out.push(String(v));
+    } else out.push(x);
+  }
+  return out.join(' ').replace(/\b(\d+) (ml|mg)\b/g,'$1$2');
+}
+function stem(x){ return (x.length>3 && /s$/.test(x) && !/ss$/.test(x)) ? x.replace(/(xes|ies|es|s)$/, function(m){ return m==='ies'?'y':m==='xes'?'x':m==='es'&&/(ch|sh)es$/.test(x)?'':m==='es'?'e':''; }) : x; }
+function toks(t){ return vnorm(t).split(/\s+/).filter(Boolean).map(stem); }
+function itemToks(it){
+  if(it._tk) return it._tk;
+  var name=toks(it.name), other=toks([it.desc,it.type].join(' '));
+  var nums={}; name.concat(other).forEach(function(x){ var m=/^(\d+)(ml|mg)?$/.exec(x); if(m){ nums[x]=1; nums[m[1]]=1; } });
+  it._tk={name:name, other:other, nums:nums}; return it._tk;
+}
+function scoreItem(it, q, ctxUnits){
+  var t=itemToks(it), sc=0, hasLabelWord=false;
+  q.forEach(function(x){
+    if(x==='label') hasLabelWord=true;
+    if(/^\d+(ml|mg)$/.test(x)){ if(t.nums[x]) sc+=4; else if(Object.keys(t.nums).some(function(k){return /\d(ml|mg)$/.test(k) && k.slice(-2)===x.slice(-2);})) sc-=3; return; }
+    if(/^\d+$/.test(x)){ if(t.nums[x]) sc+=3; return; }
+    if(t.name.indexOf(x)>=0) sc+=3; else if(t.other.indexOf(x)>=0) sc+=1;
+    if(TYPEWORD[x] && it.type===TYPEWORD[x]) sc+=2;
+  });
+  if(it.type==='Labels' && !hasLabelWord) sc-=4;
+  ctxUnits.forEach(function(u){ if(t.nums[u]) sc+=0.5; });
+  return sc;
+}
+function parseSpeech(text){
+  var nt=vnorm(text);
+  var mode = /\b(receiv|put(ting)? back|restock|add(ed|ing)? (to|back)|came in|delivered|stock(ed)? up)/.test(nt) ? 'in' : 'out';
+  // Split on commas/periods first, then on "and/plus/also/then" only when a new quantity follows
+  // (so "push and turn caps" stays together).
+  var segs=[];
+  String(text).split(/[,;.\n]+/).forEach(function(piece){
+    vnorm(piece).split(/\s+(?:and|plus|also|then)\s+(?=\d+\b(?!ml|mg)|a\b|an\b|some\b)/).forEach(function(x){ x=x.trim().replace(/^(and|plus|also|then)\s+/,''); if(x) segs.push(x); });
+  });
+  var allUnits = (nt.match(/\b\d+(ml|mg)\b/g)||[]);
+  var lines=[];
+  segs.forEach(function(seg){
+    var words=seg.split(/\s+/), qty=null, rest=[];
+    words.forEach(function(x){ if(qty===null && /^\d+$/.test(x)) qty=parseInt(x,10); else rest.push(x); });
+    var q = rest.map(stem).filter(function(x){ return STOP.indexOf(x)<0 && x.length>0; });
+    if(!q.length) return;
+    var ctx = allUnits.filter(function(u){ return seg.indexOf(u)<0; });
+    var ranked = S.items.map(function(it){
+        var raw=scoreItem(it,q,ctx), t=itemToks(it);
+        // words in the item's name that she did NOT say (e.g. "push", "turn", "no")
+        var extra=t.name.filter(function(x){ return q.indexOf(x)<0 && !/^\d/.test(x) && x!=='-' && x!=='&'; });
+        var adj=raw - 0.5*extra.length - (extra.indexOf('no')>=0||extra.indexOf('without')>=0 ? 3 : 0);
+        return {it:it, raw:raw, s:adj, extra:extra};
+      }).filter(function(r){ return r.raw>=3; }).sort(function(a,b){ return b.raw-a.raw || b.s-a.s; });
+    var GENERIC=['bottle','bag','jar','box','label','roll','amber','glass','white','black','clear','small','medium','large'];
+    var sure=false;
+    if(ranked.length===1) sure=true;
+    else if(ranked.length>1){
+      if(ranked[0].raw - ranked[1].raw >= 1) sure=true;
+      else {
+        var tied=ranked.filter(function(r){ return r.raw > ranked[0].raw-1; }).sort(function(a,b){ return b.s-a.s; });
+        if(tied[0].s - tied[1].s >= 1 && tied[0].extra.every(function(x){ return GENERIC.indexOf(x)>=0; })) { ranked.splice(ranked.indexOf(tied[0]),1); ranked.unshift(tied[0]); sure=true; }
+      }
+    }
+    lines.push({said:seg, qty:(qty===null?1:qty), qtyHeard:qty!==null, cands:ranked.slice(0,6).map(function(r){return r.it.id;}), pick: sure ? ranked[0].it.id : ''});
+  });
+  return {mode:mode, lines:lines};
+}
+
+function openVoice(){
+  if(!needMe()) return;
+  var canRec = !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+  modal('<h2>&#127908; Speak or type</h2>'+
+    '<div class="note">Example: <i>I\'m taking 5 30mL bottles, 5 white insert caps and 2 rolls of nasal 300mg 30mL labels</i></div>'+
+    (canRec?'<button class="micbtn" id="micbtn" onclick="toggleRec()">&#127908; Tap to talk</button>':'')+
+    '<textarea id="vtext" rows="4" style="margin-top:10px" placeholder="'+(canRec?'Or type here, or tap the microphone on your keyboard':'Tap here, then tap the microphone on your keyboard and talk')+'"></textarea>'+
+    '<div class="btns"><button class="btn ghost" onclick="stopRec();closeModal()">Cancel</button><button class="btn primary" onclick="stopRec();reviewVoice()">Review</button></div>');
+}
+function toggleRec(){
+  if(V.rec){ stopRec(); return; }
+  var SR = window.SpeechRecognition || window.webkitSpeechRecognition; if(!SR) return;
+  var r = new SR(); r.lang='en-US'; r.interimResults=true; r.continuous=true;
+  var base = document.getElementById('vtext').value; base = base ? base+' ' : '';
+  r.onresult=function(e){ var t=''; for(var i=0;i<e.results.length;i++) t+=e.results[i][0].transcript; document.getElementById('vtext').value=base+t; };
+  r.onerror=function(e){ stopRec(); if(e.error==='not-allowed'||e.error==='service-not-allowed') toast('Microphone not available here. Tap the text box and use the keyboard microphone instead.',true); };
+  r.onend=function(){ V.rec=null; var b=document.getElementById('micbtn'); if(b){ b.classList.remove('rec'); b.innerHTML='&#127908; Tap to talk'; } };
+  try{ r.start(); V.rec=r; var b=document.getElementById('micbtn'); b.classList.add('rec'); b.innerHTML='&#9632; Listening… tap to stop'; }catch(e){ toast('Microphone not available here. Use the keyboard microphone instead.',true); }
+}
+function stopRec(){ if(V.rec){ try{ V.rec.stop(); }catch(e){} V.rec=null; } }
+
+function reviewVoice(){
+  var text=document.getElementById('vtext').value.trim();
+  if(!text){ toast('Say or type what you are taking first',true); return; }
+  var p=parseSpeech(text); V.mode=p.mode; V.lines=p.lines; V.text=text;
+  if(!V.lines.length){ toast('Could not find any items in that. Try naming the item and a number.',true); return; }
+  renderVoice();
+}
+function renderVoice(){
+  var html='<h2>Review before saving</h2><div class="note">Heard: <i>'+esc(V.text)+'</i></div>'+
+    '<div class="seg"><button class="out'+(V.mode==='out'?' on':'')+'" onclick="V.mode=\'out\';renderVoice()">&minus; Take out / Use</button>'+
+    '<button class="in'+(V.mode==='in'?' on':'')+'" onclick="V.mode=\'in\';renderVoice()">+ Put in / Receive</button></div>';
+  V.lines.forEach(function(l,i){
+    var it=l.pick?byId(l.pick):null;
+    var opts='<option value="">'+(l.cands.length?'— pick the right item —':'— no match, pick an item —')+'</option>';
+    var list = l.cands.length ? l.cands : [];
+    list.forEach(function(id){ var x=byId(id); opts+='<option value="'+esc(id)+'"'+(id===l.pick?' selected':'')+'>'+esc(x.name)+'</option>'; });
+    opts+='<option value="__all">Show all items…</option>';
+    if(l.showAll){ opts=''; opts+='<option value="">— pick an item —</option>'; S.items.slice().sort(function(a,b){return a.name.localeCompare(b.name);}).forEach(function(x){ opts+='<option value="'+esc(x.id)+'"'+(x.id===l.pick?' selected':'')+'>'+esc(x.name)+'</option>'; }); }
+    html+='<div class="vline'+(it?'':' need')+'"><div class="said">You said: “'+esc(l.said)+'”'+(it?'':' — <b>please pick the item</b>')+'</div>'+
+      '<div class="top">'+(it?thumbHtml(it):'<div class="thumb">?</div>')+'<div style="flex:1;min-width:0"><select onchange="vPick('+i+',this.value)">'+opts+'</select>'+
+      (it?'<div style="font-weight:800;margin-top:6px;font-size:15px">'+esc(it.name)+'</div><div class="idl">'+esc(it.id)+' · on hand '+qtyText(it)+(unitWord(it)?' '+unitWord(it):'')+'</div>':'')+'</div></div>'+
+      (it&&it.warning?'<div class="warn" style="font-size:13px">&#9888; '+esc(it.warning)+'</div>':'')+
+      '<div class="qrow"><span>Qty</span><input type="number" inputmode="numeric" min="0" value="'+l.qty+'" oninput="V.lines['+i+'].qty=parseInt(this.value,10)">'+
+      (it&&unitWord(it)?'<b>'+unitWord(it)+'</b>':'')+'<button class="btn ghost" style="flex:none;padding:10px 12px" onclick="V.lines.splice('+i+',1);renderVoice()">Remove</button></div>'+
+      (it&&unitWord(it)?'<div class="unitnote">This item is counted in '+unitWord(it).toUpperCase()+'. Enter '+unitWord(it)+', not individual pieces'+(V.mode==='out'?' (0 if you only used part of one).':'.')+'</div>':'')+
+      '</div>';
+  });
+  var ready=V.lines.length && V.lines.every(function(l){ return l.pick && l.qty>=0 && !isNaN(l.qty); });
+  html+='<div class="btns"><button class="btn ghost" onclick="openVoice();document.getElementById(\'vtext\').value=V.text">Back</button>'+
+    '<button class="btn '+(V.mode==='out'?'danger':'good')+'" '+(ready?'':'disabled style="opacity:.45"')+' onclick="saveVoice()">Confirm '+V.lines.length+' item'+(V.lines.length===1?'':'s')+'</button></div>';
+  modal(html); fixPhotos();
+}
+function vPick(i,v){ if(v==='__all'){ V.lines[i].showAll=true; } else V.lines[i].pick=v; renderVoice(); }
+function saveVoice(){
+  var todo=V.lines.filter(function(l){ return l.qty>0; });
+  if(!todo.length){ toast('Nothing to change (all quantities are 0)'); closeModal(); return; }
+  busy(true,'Saving '+todo.length+' item'+(todo.length===1?'':'s')+'…');
+  var done=[], failed=[], chain=Promise.resolve();
+  todo.forEach(function(l){
+    chain=chain.then(function(){
+      return call('adjustQty', l.pick, l.qty, V.mode, S.me, 'Voice: '+l.said).then(function(upd){ replaceItem(upd); done.push(upd.name+' → '+qtyText(upd)); })
+        .catch(function(e){ failed.push(byId(l.pick).name+': '+e); });
+    });
+  });
+  chain.then(function(){
+    busy(false); render();
+    modal('<h2>'+(failed.length?'Saved with problems':'Saved')+'</h2>'+
+      (done.length?'<div class="hist">'+done.map(function(x){return '<div>&#10003; '+esc(x)+'</div>';}).join('')+'</div>':'')+
+      (failed.length?'<div class="warn">'+failed.map(esc).join('<br>')+'</div>':'')+
+      '<div class="btns"><button class="btn primary" onclick="closeModal()">Done</button></div>');
+  });
 }
 
 reload(false);
