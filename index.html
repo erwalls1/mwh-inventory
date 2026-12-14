@@ -25,6 +25,10 @@
   .bar{display:flex;align-items:center;gap:10px}
   .bar h1{font-size:18px;margin:0;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .iconbtn{background:rgba(255,255,255,.16);border:0;border-radius:10px;min-width:40px;height:40px;padding:0 10px;color:#fff;font-size:15px}
+  .bell{position:relative}
+  .bell .dot{position:absolute;top:-5px;right:-5px;min-width:20px;height:20px;border-radius:10px;background:#e0241b;color:#fff;font-size:12px;font-weight:800;line-height:20px;text-align:center;padding:0 5px;border:2px solid #2f6f8f;display:none}
+  .lowpop .lrow{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-bottom:1px solid #eef1f4}
+  .lowpop .lrow b{color:#c0392b}
   .who{font-size:13px;background:rgba(255,255,255,.16);border:0;border-radius:20px;padding:6px 12px;color:#fff;max-width:40vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .search{margin-top:10px;width:100%;border:0;border-radius:10px;padding:11px 12px;font-size:16px}
   .tabs{display:flex;gap:6px;margin-top:10px}
@@ -120,6 +124,7 @@
   <div class="bar">
     <h1 id="hdr">MWH Inventory</h1>
     <button class="who" id="whoBtn" onclick="openWho()">Who are you?</button>
+    <button class="iconbtn bell" onclick="openAlerts()" aria-label="Reorder alerts">&#128276;<span class="dot" id="bellDot"></span></button>
     <button class="iconbtn" onclick="openVoice()" aria-label="Speak">&#127908;</button>
     <button class="iconbtn" onclick="location.reload()" aria-label="Refresh">&#8635;</button>
   </div>
@@ -150,7 +155,7 @@ try { S.me = localStorage.getItem('mwh_me') || ''; } catch(e){}
 // Talks to the Supabase database (settings in config.js). No sign-in needed.
 var CFG = window.MWH_CONFIG || {};
 var SB_URL = String(CFG.SUPABASE_URL||'').replace(/\/+$/,''), SB_KEY = String(CFG.SUPABASE_KEY||'');
-var APP_VERSION = '2026-12-09c';
+var APP_VERSION = '2026-12-14a';
 // Picks up new versions of the app by itself: checks when the app opens and whenever it comes back to the screen.
 function checkUpdate(){
   if(location.protocol==='file:') return;
@@ -159,7 +164,13 @@ function checkUpdate(){
     if(m && m[1] !== APP_VERSION && !document.getElementById('scrim').classList.contains('show')) location.replace('./?v='+encodeURIComponent(m[1]));
   }).catch(function(){});
 }
-document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible'){ checkUpdate(); if(!S.items.length) reload(false); } });
+var hiddenAt = 0;
+document.addEventListener('visibilitychange', function(){
+  if(document.visibilityState==='hidden'){ hiddenAt = Date.now(); return; }
+  checkUpdate();
+  // Coming back to the app after a minute or more counts as opening it again: refresh and remind.
+  if(!S.items.length || (hiddenAt && Date.now()-hiddenAt > 60000)) reload(false, true);
+});
 setTimeout(checkUpdate, 3000);
 
 function sb(path, opts, ms){
@@ -231,12 +242,13 @@ function call(fn){
 }
 function loadingMsg(t){ var m=document.getElementById('main'); if(m && !S.items.length) m.innerHTML='<div class="empty">'+esc(t)+'</div>'; }
 
-function reload(showToast){
+function reload(showToast, remind){
   return call('getData').then(function(d){
     S.items=d.items; S.rooms=d.rooms; S.types=d.types; S.people=d.people;
     render();
     if(showToast) toast('Up to date');
     if(!S.me) openWho();
+    else if(remind) lowPopup();
   }).catch(function(e){
     err(e);
     if(!S.items.length) document.getElementById('main').innerHTML='<div class="empty">'+esc(String(e))+'<br><br><button class="btn primary" style="max-width:220px" onclick="loadingMsg(\'Loading inventory…\');reload(false)">Try again</button></div>';
@@ -289,7 +301,7 @@ function onSearch(){ S.q=document.getElementById('q').value.trim().toLowerCase()
 
 /* ---------------- render ---------------- */
 function render(){
-  updateWho();
+  updateWho(); updateBadge();
   document.querySelectorAll('.tab').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===S.view && !S.q); });
   var m=document.getElementById('main');
   document.getElementById('fab').style.display = S.itemId ? 'none' : 'block';
@@ -662,7 +674,93 @@ function saveVoice(){
   });
 }
 
-reload(false);
+/* ---------------- reorder alerts: pop-up, red badge, phone notifications ---------------- */
+var PUSH_FN = SB_URL + '/functions/v1/low-stock-push';
+function lowList(){ return S.items.filter(function(i){ return state(i)==='low'; }).sort(function(a,b){ return a.name.localeCompare(b.name); }); }
+function updateBadge(){
+  var n = lowList().length, d = document.getElementById('bellDot');
+  if(d){ d.textContent = n>99 ? '99+' : n; d.style.display = n ? 'block' : 'none'; }
+  try { if(navigator.setAppBadge){ if(n) navigator.setAppBadge(n).catch(function(){}); else navigator.clearAppBadge().catch(function(){}); } } catch(e){}
+}
+function lowRows(low){
+  return low.map(function(it){
+    return '<div class="lrow"><div><div style="font-weight:700">'+esc(it.name)+'</div><div class="idl">'+esc(it.id)+(it.vendor?' · '+esc(it.vendor):'')+'</div></div>'+
+      '<div style="text-align:right;white-space:nowrap"><b>'+qtyText(it)+'</b> on hand<div class="idl">reorder at '+esc(it.rp)+(it.rq!==''?' · order '+esc(it.rq):'')+'</div></div></div>';
+  }).join('');
+}
+function lowPopup(){
+  var low = lowList();
+  if(!low.length || document.getElementById('scrim').classList.contains('show')) return;
+  modal('<div class="lowpop"><h2>&#128276; Time to reorder</h2><div class="note">'+low.length+' item'+(low.length===1?' is':'s are')+' at or below the reorder point:</div>'+
+    '<div style="margin-top:8px;max-height:45vh;overflow:auto">'+lowRows(low)+'</div>'+
+    '<div class="btns"><button class="btn ghost" onclick="closeModal()">OK</button><button class="btn primary" onclick="closeModal();setView(\'low\')">See Low / Needs</button></div></div>');
+}
+function pushSupported(){ return ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window); }
+function isHomeScreenApp(){ return (window.navigator.standalone===true) || (window.matchMedia && matchMedia('(display-mode: standalone)').matches); }
+function getSub(){
+  if(!pushSupported()) return Promise.resolve(null);
+  return navigator.serviceWorker.getRegistration('./').then(function(reg){ return reg ? reg.pushManager.getSubscription() : null; }).catch(function(){ return null; });
+}
+function openAlerts(){
+  var low = lowList();
+  getSub().then(function(sub){
+    var on = !!sub && Notification.permission==='granted', status;
+    if(on) status = '<div class="note" style="color:#2e7d4f;font-weight:700">&#10003; Phone alerts are ON for this phone.</div>'+
+      '<div class="note">You get a reminder at 7 AM when something needs ordering, and the app icon shows a red number.</div>'+
+      '<div class="btns"><button class="btn ghost" onclick="testAlert()">Send a test alert</button><button class="btn ghost" onclick="disableAlerts()">Turn off</button></div>';
+    else if(!pushSupported() || !isHomeScreenApp()) status = '<div class="note">To get phone alerts, open the app from the <b>MWH Inventory</b> icon on your home screen, then tap the bell again.</div>';
+    else if(Notification.permission==='denied') status = '<div class="note">Alerts are blocked for this app. On the iPhone: Settings → Notifications → MWH Inventory → turn on Allow Notifications.</div>';
+    else status = '<div class="note">Get a phone reminder at 7 AM when something needs ordering, plus a red number on the app icon.</div>'+
+      '<div class="btns"><button class="btn primary" onclick="enableAlerts()">Turn on phone alerts</button></div>';
+    modal('<div class="lowpop"><h2>&#128276; Reorder alerts</h2>'+
+      (low.length ? '<div class="note">'+low.length+' item'+(low.length===1?' is':'s are')+' at or below the reorder point:</div><div style="margin-top:8px;max-height:35vh;overflow:auto">'+lowRows(low)+'</div>'
+                  : '<div class="note">Nothing needs ordering right now.</div>')+
+      '<div style="height:10px"></div>'+status+
+      '<div class="btns"><button class="btn ghost" onclick="closeModal()">Close</button>'+(low.length?'<button class="btn primary" onclick="closeModal();setView(\'low\')">See Low / Needs</button>':'')+'</div></div>');
+  });
+}
+function b64ToBytes(s){ s=s.replace(/-/g,'+').replace(/_/g,'/'); while(s.length%4) s+='='; var b=atob(s), a=new Uint8Array(b.length); for(var i=0;i<b.length;i++) a[i]=b.charCodeAt(i); return a; }
+function bufToB64(buf){ var a=new Uint8Array(buf), s=''; for(var i=0;i<a.length;i++) s+=String.fromCharCode(a[i]); return btoa(s).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,''); }
+function enableAlerts(){
+  if(!needMe()) return;
+  busy(true,'Turning on alerts…');
+  // Must start from the tap: iPhone only shows the "Allow notifications" question in response to a tap.
+  Notification.requestPermission().then(function(p){
+    if(p!=='granted') throw 'Alerts were not allowed. To change this: iPhone Settings → Notifications → MWH Inventory.';
+    return navigator.serviceWorker.register('sw.js', {scope:'./'});
+  }).then(function(){ return navigator.serviceWorker.ready; }).then(function(reg){
+    return fetch(PUSH_FN+'?action=key').then(function(r){ return r.json(); }).then(function(j){
+      if(!j.key) throw 'Could not reach the alert service.';
+      return reg.pushManager.getSubscription().then(function(old){
+        return old || reg.pushManager.subscribe({userVisibleOnly:true, applicationServerKey:b64ToBytes(j.key)});
+      });
+    });
+  }).then(function(sub){
+    return rpc('save_push_sub', {p_endpoint:sub.endpoint, p_p256dh:bufToB64(sub.getKey('p256dh')), p_auth:bufToB64(sub.getKey('auth')), p_person:S.me});
+  }).then(function(){
+    busy(false); updateBadge(); toast('Phone alerts are on'); testAlert(true);
+  }).catch(function(e){ err(e && e.message ? e.message : e); });
+}
+function testAlert(quiet){
+  getSub().then(function(sub){
+    if(!sub) throw 'Alerts are not on for this phone.';
+    return fetch(PUSH_FN+'?action=test', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({endpoint:sub.endpoint})}).then(function(r){ return r.json(); });
+  }).then(function(j){
+    if(j.error) throw j.error;
+    if(!quiet) toast(j.sent ? 'Test alert sent' : 'The test alert did not go through');
+    if(quiet) openAlerts();
+  }).catch(function(e){ err(e && e.message ? e.message : e); });
+}
+function disableAlerts(){
+  getSub().then(function(sub){
+    if(!sub) return;
+    return rpc('remove_push_sub', {p_endpoint:sub.endpoint}).catch(function(){}).then(function(){ return sub.unsubscribe(); });
+  }).then(function(){ toast('Phone alerts are off for this phone'); openAlerts(); }).catch(function(e){ err(e); });
+}
+if('serviceWorker' in navigator && location.protocol!=='file:') navigator.serviceWorker.register('sw.js', {scope:'./'}).catch(function(){});
+if(/[?&]view=low\b/.test(location.search)) S.view='low';
+
+reload(false, true);
 </script>
 </body>
 </html>
