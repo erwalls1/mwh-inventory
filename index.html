@@ -139,6 +139,7 @@
 <div class="loading" id="loading">Saving…</div>
 <input type="file" id="cam" accept="image/*" capture="environment" style="display:none" onchange="onPhoto(this)">
 
+<script src="config.js?v=1"></script>
 <script>
 /* ---------------- state ---------------- */
 var S = { items:[], rooms:[], types:[], people:[], view:'rooms', folder:null, itemId:null, q:'', me:'' };
@@ -146,9 +147,10 @@ var NO_ROOM = 'Room not set', NO_TYPE = 'Type not set';
 try { S.me = localStorage.getItem('mwh_me') || ''; } catch(e){}
 
 /* ---------------- server bridge ---------------- */
-// Talks to the Google Sheet through the Apps Script web app (no Google sign-in needed)
-var API_URL = 'https://script.google.com/macros/s/AKfycbycuUGJbQPiVqrZrrWB1Fo9lkL0FTutWdJ5zZ0RRQ9XSx-MLoxOdlI56UQjQSFf-KQl/exec';
-var APP_VERSION = '2026-12-09b';
+// Talks to the Supabase database (settings in config.js). No sign-in needed.
+var CFG = window.MWH_CONFIG || {};
+var SB_URL = String(CFG.SUPABASE_URL||'').replace(/\/+$/,''), SB_KEY = String(CFG.SUPABASE_KEY||'');
+var APP_VERSION = '2026-12-09c';
 // Picks up new versions of the app by itself: checks when the app opens and whenever it comes back to the screen.
 function checkUpdate(){
   if(location.protocol==='file:') return;
@@ -159,35 +161,73 @@ function checkUpdate(){
 }
 document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible'){ checkUpdate(); if(!S.items.length) reload(false); } });
 setTimeout(checkUpdate, 3000);
-var READS = {getData:1, getHistory:1, getPhoto:1};
-function post1(fn, args, ms){
+
+function sb(path, opts, ms){
+  opts = opts || {};
   var ctl = ('AbortController' in window) ? new AbortController() : null;
-  var timer = setTimeout(function(){ if(ctl) ctl.abort(); }, ms);
-  return fetch(API_URL, {
-    method:'POST', redirect:'follow', credentials:'omit', cache:'no-store', signal: ctl ? ctl.signal : undefined,
-    headers:{'Content-Type':'text/plain;charset=utf-8'},
-    body: JSON.stringify({action:fn, args:args})
-  }).then(function(r){
-    clearTimeout(timer);
-    if(!r.ok) throw new Error('HTTP '+r.status);
-    return r.json();
-  }, function(e){ clearTimeout(timer); throw new Error(e && e.name==='AbortError' ? 'TIMEOUT' : 'NETWORK'); });
+  var timer = setTimeout(function(){ if(ctl) ctl.abort(); }, ms || 15000);
+  var h = {'apikey':SB_KEY}; if(/^eyJ/.test(SB_KEY)) h['Authorization']='Bearer '+SB_KEY; // legacy anon keys are JWTs; new publishable keys go in apikey only
+  if(opts.headers) for(var k in opts.headers) h[k]=opts.headers[k];
+  return fetch(SB_URL+path, {method:opts.method||'GET', headers:h, body:opts.body, cache:'no-store', signal: ctl?ctl.signal:undefined})
+    .then(function(r){
+      clearTimeout(timer);
+      return r.text().then(function(t){
+        var j=null; try{ j=t?JSON.parse(t):null; }catch(e){}
+        if(!r.ok){ var e=new Error((j && (j.message||j.error_description||j.error)) || ('Error '+r.status)); e.server=true; throw e; }
+        return j;
+      });
+    }, function(e){ clearTimeout(timer); throw new Error(e && e.name==='AbortError' ? 'TIMEOUT' : 'NETWORK'); });
 }
-// Reads are retried automatically if Google's reply gets stuck.
-// Saves are NOT retried (the save may already have gone through), so we tell the person to check first.
+function rpc(fn, args){ return sb('/rest/v1/rpc/'+fn, {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(args)}, 30000); }
+function fmtDate(t, withTime){
+  if(!t) return ''; var d=new Date(t); if(isNaN(d)) return '';
+  var s=(d.getMonth()+1)+'/'+d.getDate()+'/'+d.getFullYear();
+  if(withTime){ var h=d.getHours(), m=('0'+d.getMinutes()).slice(-2); s+=' '+((h%12)||12)+':'+m+' '+(h<12?'AM':'PM'); }
+  return s;
+}
+function rowToItem(r){
+  var n=function(v){ return v===null||v===undefined ? '' : Number(v); };
+  return {id:r.id, name:r.name, desc:r.description, type:r.type, brand:r.brand, unit:r.unit, qty:n(r.qty), rp:n(r.reorder_point), rq:n(r.reorder_qty),
+    room:r.room, loc:r.loc, vendor:r.vendor, sku:r.sku, cost:n(r.cost), updated:fmtDate(r.updated_at), notes:r.notes,
+    photo:r.photo_url, by:r.updated_by, warning:r.warning};
+}
+function dataUrlToBlob(u){ var m=/^data:([^;]+);base64,(.*)$/.exec(u); var b=atob(m[2]), a=new Uint8Array(b.length); for(var i=0;i<b.length;i++) a[i]=b.charCodeAt(i); return new Blob([a],{type:m[1]}); }
+var API = {
+  getData: function(){
+    return Promise.all([sb('/rest/v1/items?select=*&order=id.asc'), sb('/rest/v1/settings?select=*&order=kind.asc,position.asc')]).then(function(res){
+      var set=res[1]||[], pick=function(k){ return set.filter(function(x){return x.kind===k;}).map(function(x){return x.value;}); };
+      return {items:(res[0]||[]).map(rowToItem), rooms:pick('room'), types:pick('type'), people:pick('person')};
+    });
+  },
+  getHistory: function(id){
+    return sb('/rest/v1/transactions?select=*&item_id=eq.'+encodeURIComponent(id)+'&order=at.desc&limit=15').then(function(rows){
+      return (rows||[]).map(function(t){ return {when:fmtDate(t.at,true), action:t.action, change:t.change, before:t.qty_before, after:t.qty_after, person:t.person, note:t.note}; });
+    });
+  },
+  adjustQty: function(id, amount, mode, person, note){ return rpc('adjust_qty',{p_id:id,p_amount:amount,p_mode:mode,p_person:person,p_note:note||''}).then(rowToItem); },
+  saveItem: function(d, person){ return rpc('save_item',{p:d,p_person:person}).then(rowToItem); },
+  uploadPhoto: function(id, dataUrl, person){
+    var path=id+'/'+Date.now()+'.jpg';
+    return sb('/storage/v1/object/photos/'+path, {method:'POST', headers:{'Content-Type':'image/jpeg','x-upsert':'false'}, body:dataUrlToBlob(dataUrl)}, 60000)
+      .then(function(){ return rpc('set_photo',{p_id:id, p_url:SB_URL+'/storage/v1/object/public/photos/'+path, p_person:person}); }).then(rowToItem);
+  }
+};
+var READS = {getData:1, getHistory:1};
+// Reads are retried automatically. Saves are not (a save may already have gone through), so we tell the person to check first.
 function call(fn){
   var args = Array.prototype.slice.call(arguments,1);
+  if(!SB_URL || !SB_KEY || /PASTE/.test(SB_KEY)) return Promise.reject('The app is not connected to its database yet (config.js).');
   var isRead = !!READS[fn], tries = isRead ? 3 : 1, attempt = 0;
   function go(){
     attempt++;
-    return post1(fn, args, isRead ? 10000 : 30000).catch(function(e){
-      if(attempt < tries){ if(fn==='getData') loadingMsg('Still connecting to the inventory sheet… (try '+(attempt+1)+' of '+tries+')'); return go(); }
-      if(!isRead) throw new Error('No answer from the inventory sheet, so this change may or may not have saved. Tap ↻ and check the count before trying again.');
-      throw new Error(e.message==='NETWORK' ? 'No connection. Check your signal or Wi-Fi, then tap ↻.' : 'The inventory sheet is not answering right now. Tap ↻ to try again.');
+    return API[fn].apply(null,args).catch(function(e){
+      if(e && e.server) throw e;
+      if(attempt < tries){ if(fn==='getData') loadingMsg('Still connecting… (try '+(attempt+1)+' of '+tries+')'); return go(); }
+      if(!isRead) throw new Error('No answer from the inventory database, so this change may or may not have saved. Tap ↻ and check the count before trying again.');
+      throw new Error(e && e.message==='NETWORK' ? 'No connection. Check your signal or Wi-Fi, then tap ↻.' : 'The inventory database is not answering right now. Tap ↻ to try again.');
     });
   }
-  return go().then(function(j){ if(!j || !j.ok) throw new Error((j && j.error) || 'Something went wrong.'); return j.data; })
-    .catch(function(e){ throw (e && e.message) ? e.message : String(e); });
+  return go().catch(function(e){ throw (e && e.message) ? e.message : String(e); });
 }
 function loadingMsg(t){ var m=document.getElementById('main'); if(m && !S.items.length) m.innerHTML='<div class="empty">'+esc(t)+'</div>'; }
 
@@ -218,28 +258,14 @@ function badge(it){
   if(s==='ok') return '<span class="badge b-ok">OK</span>';
   return '';
 }
-function thumbUrl(it, size){ return it.photo ? 'https://drive.google.com/thumbnail?id='+encodeURIComponent(it.photo)+'&sz=w'+(size||300) : ''; }
+function thumbUrl(it, size){ if(!it.photo) return ''; return /^https?:/.test(it.photo) ? it.photo : 'https://drive.google.com/thumbnail?id='+encodeURIComponent(it.photo)+'&sz=w'+(size||300); }
 var photoCache = {};
 function thumbHtml(it, cls, size){
   if(!it.photo) return '<div class="'+(cls||'thumb')+'">No photo</div>';
   var src = photoCache[it.photo] || thumbUrl(it,size);
-  return '<div class="'+(cls||'thumb')+'" data-photo="'+esc(it.photo)+'" style="background-image:url(\''+src+'\')"></div>';
+  return '<div class="'+(cls||'thumb')+'" style="background-image:url(\''+src+'\')"></div>';
 }
-// If the Drive thumbnail link is blocked, fetch the photo through the script instead
-function fixPhotos(){
-  var els = document.querySelectorAll('[data-photo]');
-  Array.prototype.forEach.call(els, function(el){
-    var id = el.getAttribute('data-photo');
-    if(photoCache[id]) return;
-    var img = new Image();
-    img.onerror = function(){
-      call('getPhoto', id).then(function(u){ photoCache[id]=u;
-        document.querySelectorAll('[data-photo="'+id+'"]').forEach(function(x){ x.style.backgroundImage='url('+u+')'; });
-      }).catch(function(){});
-    };
-    img.src = thumbUrl({photo:id},300);
-  });
-}
+function fixPhotos(){}
 function qtyText(it){ return (it.qty===''||it.qty==null) ? '—' : Number(it.qty).toLocaleString(); }
 function roomsOf(it){ return String(it.room||'').split(/\s*,\s*/).filter(Boolean); }
 function unitWord(it){ var u=String(it.unit||'').trim(); return (!u||/^each$/i.test(u))?'':(/s$/i.test(u)?u:u+'s').toLowerCase(); }
@@ -322,7 +348,7 @@ function renderList(items, title, withBack, emptyMsg){
 function renderItem(it){
   if(!it) return '<div class="empty">Item not found. <button class="link" onclick="back()">Back</button></div>';
   var hero = it.photo
-    ? '<div class="hero" data-photo="'+esc(it.photo)+'" style="background-image:url(\''+(photoCache[it.photo]||thumbUrl(it,1000))+'\')">'
+    ? '<div class="hero" style="background-image:url(\''+(photoCache[it.photo]||thumbUrl(it,1000))+'\')">'
     : '<div class="hero">No photo yet';
   hero += '<button class="photobtn" onclick="takePhoto()">&#128247; '+(it.photo?'Change photo':'Add photo')+'</button></div>';
   if(it.warning) hero += '<div class="warn">&#9888; '+esc(it.warning)+'</div>';
